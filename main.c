@@ -161,10 +161,14 @@ port_init(uint8_t port, struct rte_mempool *mbuf_pool)
         return retval;
 
     struct rte_eth_link link;
-    rte_eth_link_get_nowait(port, &link);
+    if (rte_eth_link_get_nowait(port, &link)) {
+        printf("Error getting link status for port %d\n", port);
+    }
     if (!link.link_status) {
         sleep(1);
-        rte_eth_link_get_nowait(port, &link);
+        if (rte_eth_link_get_nowait(port, &link)) {
+            printf("Error getting link status for port %d\n", port);
+        }
     }
 
     if (!link.link_status) {
@@ -329,8 +333,8 @@ static inline void handle_pkt (struct rte_mbuf *buf, int id) {
                     rte_ether_addr_copy(&e->src_addr, &e->dst_addr);
                     rte_eth_macaddr_get(buf->port, &e->src_addr);
                     
-                    memcpy(ip->dst_addr, ip->src_addr, sizeof(ip->dst_addr));
-                    memcpy(ip->src_addr, payload, sizeof(ip->src_addr));
+                    memcpy(&ip->dst_addr, &ip->src_addr, sizeof(ip->dst_addr));
+                    memcpy(&ip->src_addr, payload, sizeof(ip->src_addr));
                     ip->hop_limits = 255;
                     ip->payload_len = htons(sizeof(icmp)+24);
                     
@@ -356,10 +360,10 @@ static inline void handle_pkt (struct rte_mbuf *buf, int id) {
                 rte_eth_macaddr_get(buf->port, &e->src_addr);
                 udp->dst_port = udp->src_port;
                 udp->src_port = htons(53);
-                char tmp[16];
-                memcpy(tmp, ip->src_addr, sizeof(tmp));
-                memcpy(ip->src_addr, ip->dst_addr, sizeof(ip->src_addr));
-                memcpy(ip->dst_addr, tmp, sizeof(ip->dst_addr));
+                char tmp[sizeof(ip->src_addr)];
+                memcpy(tmp, &ip->src_addr, sizeof(ip->src_addr));
+                memcpy(&ip->src_addr, &ip->dst_addr, sizeof(ip->src_addr));
+                memcpy(&ip->dst_addr, &tmp, sizeof(ip->dst_addr));
                 buf->ol_flags = RTE_MBUF_F_TX_IPV6 | RTE_MBUF_F_TX_UDP_CKSUM;
                 buf->l2_len = sizeof(struct rte_ether_hdr);
                 buf->l3_len = sizeof(struct rte_ipv6_hdr);
@@ -388,10 +392,10 @@ static inline void handle_pkt (struct rte_mbuf *buf, int id) {
                 rte_eth_macaddr_get(buf->port, &e->src_addr);
 
                 // Prepare L3-Header
-                char tmp[16];
-                memcpy(tmp, ip->src_addr, sizeof(tmp));
-                memcpy(ip->src_addr, ip->dst_addr, sizeof(ip->src_addr));
-                memcpy(ip->dst_addr, tmp, sizeof(ip->dst_addr));
+                char tmp[sizeof(ip->src_addr)];
+                memcpy(tmp, &ip->src_addr, sizeof(tmp));
+                memcpy(&ip->src_addr, &ip->dst_addr, sizeof(ip->src_addr));
+                memcpy(&ip->dst_addr, tmp, sizeof(ip->dst_addr));
                 ip->hop_limits = 0xff;
 
                 buf->l2_len = sizeof(struct rte_ether_hdr);
@@ -747,7 +751,9 @@ main(int argc, char *argv[])
     struct rte_eth_link link;
     printf("Waiting for link...\n");
     do {
-        rte_eth_link_get(activeport, &link);
+        if (rte_eth_link_get(activeport, &link)) {
+            printf("Error getting link status\n");
+        }
     } while (!link.link_status);
 
     printf("Link is up (%d)! Starting workers...\n", link.link_status);
